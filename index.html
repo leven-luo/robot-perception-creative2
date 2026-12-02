@@ -31,6 +31,28 @@ a{color:inherit}
 .hero .meta{color:#b9acd6;font-size:14px;margin-top:.8em}
 .nav{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:14px;margin-top:14px}
 .nav a{color:#e6dcff;text-decoration:none;border-bottom:1px solid #6a55a0;padding:6px 0}
+.try{list-style:none;counter-reset:t;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.try li{counter-increment:t;background:#341d63;border-radius:12px;padding:12px 14px 12px 50px;position:relative;font-size:15px;color:#e9e1fb}
+.try li::before{content:counter(t);position:absolute;left:14px;top:11px;width:26px;height:26px;border-radius:50%;background:var(--acc);color:#24124a;font-weight:700;display:grid;place-items:center;font-size:14px}
+.try b{color:#fff}
+@media(max-width:900px){.try{grid-template-columns:minmax(0,1fr)}}
+.real{background:var(--field);color:var(--fieldink)}
+.real p{color:#ddd3f2}.real .note{color:#b9acd6}
+.real .card{background:#1a0d38;color:#f3eefc;border-color:#3d2a6b}
+.real button{background:#2a1755;color:#f3eefc;border-color:#4a3580}
+.real button[aria-pressed=true]{background:var(--acc);color:#24124a;border-color:var(--acc)}
+.gal img{width:100%;height:auto;display:block;border-radius:10px;aspect-ratio:4/3;object-fit:cover;background:#000}
+.thumbs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+.thumbs button{padding:0;min-height:0;border-radius:8px;overflow:hidden;border:2px solid transparent;background:none}
+.thumbs button[aria-pressed=true]{border-color:var(--acc);background:none}
+.thumbs img{width:100%;display:block;aspect-ratio:4/3;object-fit:cover}
+.pc{position:relative;min-height:380px;border-radius:10px;background:#0c0620;overflow:hidden}
+.pc canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.real table{color:#f3eefc}.real th{color:#b9acd6}.real td,.real th{border-color:#3d2a6b}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.findings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:18px;padding:0;list-style:none}
+.findings li{background:#1a0d38;border:1px solid #3d2a6b;border-radius:12px;padding:14px}
+.findings b{display:block;font-family:"Space Grotesk",sans-serif;font-size:26px;color:var(--acc);line-height:1.1;margin-bottom:4px}
 .lab{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;margin-top:22px}
 .card{background:var(--panel);color:var(--ink);border-radius:14px;padding:16px;border:1px solid var(--line)}
 .fig{position:relative;min-height:420px}
@@ -89,8 +111,14 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
   <p class="sub">How Depth Anything 3 turns any number of photos into depth, camera rays and a 3D point cloud, and where the classical geometry from this course is still hiding inside it.</p>
   <p class="meta">Robot Perception (ROB-GY 6203) · Creative-2 · Fall 2026 · Yuxuan Luo · Ruoheng Sun · NYU Mechanical Engineering</p>
   <nav class="nav scroll" aria-label="Sections">
-   <a href="#explorer">Ray explorer</a><a href="#pipeline">Classical vs one pass</a><a href="#scale">Scale and error</a><a href="#results">What the paper reports</a><a href="#robots">For robots</a><a href="#quiz">Quiz</a><a href="#refs">Sources</a>
+   <a href="#explorer">Ray explorer</a><a href="#real">Real DA3 run</a><a href="#pipeline">Classical vs one pass</a><a href="#scale">Scale and error</a><a href="#results">What the paper reports</a><a href="#robots">For robots</a><a href="#quiz">Quiz</a><a href="#refs">Sources</a>
   </nav>
+
+  <ol class="try" aria-label="Try these three things first">
+   <li><b>Drag</b> anywhere in the room below: the yellow ray is P = t + D·d for one pixel.</li>
+   <li><b>Switch to View 2</b>: its rays land on the same surfaces, so both views share one world frame.</li>
+   <li><b>Move "hidden world scale"</b>: the image strips never change, but every depth does.</li>
+  </ol>
 
   <div class="lab" id="explorer">
    <div class="card">
@@ -133,6 +161,48 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
    <p>The model also carries a small camera head (field of view, quaternion, translation), and known poses can be fed in as extra camera tokens when you have them.</p>
    <p class="note">Source: Lin et al., arXiv:2511.10647, Sec. 3.1–3.2.</p>
   </div>
+ </div>
+</section>
+
+<section class="band real" id="real">
+ <div class="wrap">
+  <h2>A real run: DA3 on a room where we know the answer</h2>
+  <p>To check the claims above ourselves, we rendered four views of a small room with our own ray tracer, so the true depth of every pixel and the true camera poses are known exactly. We then ran the official <b>DA3-BASE</b> model (0.12 B parameters, Apache-2.0) on a MacBook, on the Apple M5 GPU. The images are synthetic renders, not photographs, and this clean, matte scene is easier than the real world.</p>
+  <ul class="findings" id="findings"><li>Loading results…</li></ul>
+
+  <div class="two" style="margin-top:22px">
+   <div class="card gal">
+    <h3>Look at any view, layer by layer</h3>
+    <div class="seg" id="layers" role="group" aria-label="Layer" style="margin-bottom:10px"></div>
+    <img id="bigimg" src="view0.jpg" alt="View 1 of the rendered room">
+    <p class="note" id="layercap"></p>
+    <div class="thumbs" id="thumbs" role="group" aria-label="View"></div>
+   </div>
+   <div class="card">
+    <h3>The four views fused into one point cloud</h3>
+    <div class="pc" id="pcbox"><canvas id="pc" role="img" aria-label="Point cloud built from DA3 depth and predicted cameras; drag to rotate"></canvas></div>
+    <div class="seg" style="margin-top:10px">
+     <button id="pcColor" aria-pressed="false">Colour by view</button>
+     <button id="pcGt" aria-pressed="true">Show true cameras</button>
+     <button id="pcReset">Reset view</button>
+    </div>
+    <p class="note">Drag to rotate. Every point is P = t + D·d from DA3's own depth and cameras (lowest 30% confidence dropped). Yellow frustums: DA3's predicted cameras. Pink dashes: the true cameras, aligned by one similarity transform; they almost hide behind the yellow ones because the pose errors are under half a degree.</p>
+   </div>
+  </div>
+
+  <div class="two" style="margin-top:22px">
+   <div>
+    <h3>Depth error against ground truth</h3>
+    <div class="scroll"><table class="stack"><thead><tr><th>Setting</th><th class="num">AbsRel</th><th class="num">δ1</th></tr></thead><tbody id="tdepth"></tbody></table></div>
+    <p class="note">AbsRel: mean |D − D<sub>true</sub>| / D<sub>true</sub>, lower is better. δ1: share of pixels within 25% of the truth. "One scale" means a single number rescales all four views, so it tests whether the views agree with each other.</p>
+   </div>
+   <div>
+    <h3>Camera poses against ground truth</h3>
+    <div class="scroll"><table class="stack"><thead><tr><th>View</th><th class="num">True rotation from view 1</th><th class="num">Error, camera head</th><th class="num">Error, from rays</th><th class="num">Direction error</th></tr></thead><tbody id="tpose"></tbody></table></div>
+    <p class="note" id="fxnote"></p>
+   </div>
+  </div>
+  <p class="note" id="runnote" style="margin-top:14px"></p>
  </div>
 </section>
 
@@ -216,10 +286,11 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
   <ol class="refs">
    <li>H. Lin, S. Chen, J. H. Liew, D. Y. Chen, Z. Li, G. Shi, J. Feng, B. Kang. "Depth Anything 3: Recovering the Visual Space from Any Views." arXiv:2511.10647, 2025; listed as ICLR 2026 in our course slides. <a href="https://arxiv.org/abs/2511.10647">arxiv.org/abs/2511.10647</a></li>
    <li>Robot Perception lecture slides, Dr. Chen Feng, NYU, Fall 2026: Lecture 4 (multi-view geometry), 5 (robust estimation), 6 (RGB-D, mono-depth, Depth Anything V1–V3), 7 (SfM), 11 (segmentation and 3D deep learning, VoxFormer).</li>
+   <li>Official DA3 code and the DA3-BASE weights (Apache-2.0), used for our real run: <a href="https://github.com/ByteDance-Seed/Depth-Anything-3">github.com/ByteDance-Seed/Depth-Anything-3</a>, <a href="https://huggingface.co/depth-anything/DA3-BASE">huggingface.co/depth-anything/DA3-BASE</a>.</li>
    <li>Y. Li et al. "VoxFormer: Sparse Voxel Transformer for Camera-based 3D Semantic Scene Completion." CVPR 2023.</li>
    <li>J. L. Schönberger, J.-M. Frahm. "Structure-from-Motion Revisited." CVPR 2016 (COLMAP).</li>
   </ol>
-  <p class="note">All drawings and simulations on this page are our own schematics computed in the browser. Paper numbers are quoted with their table; no model was run for this page. Generative AI helped draft code and text; we checked the technical content against the paper and slides.</p>
+  <p class="note">The ray explorer and pipeline cards are our own schematics computed in the browser. The "real run" section is actual DA3-BASE output on images we rendered ourselves; its numbers come from our scripts, not from the paper. Paper numbers are quoted with their table. Generative AI helped draft code and text; we checked the technical content against the paper and slides.</p>
  </div>
 </footer>
 
@@ -373,6 +444,86 @@ $('qz').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)re
  for(const x of b.parentNode.children)x.setAttribute('aria-pressed',x===b);
  const fb=$('fb'+i);fb.className='fb '+(ok?'ok':'fail');fb.textContent=(ok?'Correct. ':'Not quite. ')+Q[i].e;
  const n=ans.filter(v=>v!==null).length;$('score').textContent=`${ans.filter(v=>v).length} of ${n} answered correctly.`});
+
+/* Real DA3 run: gallery */
+const LAY=[['view','Input','the rendered image DA3 sees (resized to 504 × 378).'],
+ ['pred','DA3 depth','DA3 depth, rescaled by one factor shared by all four views. Bright = near.'],
+ ['gt','True depth','exact depth from our renderer, in the same colours as the DA3 layer.'],
+ ['err','Error','|D − D_true| / D_true. Black = 0%, bright = 10% or more. The error sits on object edges.'],
+ ['conf','Confidence',"DA3's own confidence. Darker = less sure: object edges, the ceiling and the plain white wall."],
+ ['single','Single image',"DA3 run on this view alone, rescaled with view 1's factor. A brighter or darker picture than \"DA3 depth\" means the scale drifted."]];
+let lay=0,vw=0;
+function gal(){
+ $('layers').innerHTML=LAY.map((l,i)=>`<button data-l="${i}" aria-pressed="${i===lay}">${l[1]}</button>`).join('');
+ $('thumbs').innerHTML=[0,1,2,3].map(i=>`<button data-v="${i}" aria-pressed="${i===vw}" aria-label="View ${i+1}"><img src="view${i}.jpg" alt=""></button>`).join('');
+ const img=$('bigimg');img.src=`${LAY[lay][0]}${vw}.jpg`;img.alt=`${LAY[lay][1]}, view ${vw+1}`;
+ $('layercap').textContent=`View ${vw+1}, ${LAY[lay][1].toLowerCase()}: ${LAY[lay][2]}`}
+$('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(b){lay=+b.dataset.l;gal()}});
+$('thumbs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){vw=+b.dataset.v;gal()}});
+gal();
+
+/* Real DA3 run: numbers (all read from da3/results.json) */
+const pct=x=>(x*100).toFixed(x<0.1?2:1)+'%';
+const PC={yaw:0.55,pitch:0.42,byView:false,gt:true,cams:null};
+fetch('results.json').then(r=>r.json()).then(R=>{
+ const d=R.depth,sc=R.scale,mean=a=>a.reduce((p,c)=>p+c,0)/a.length,spread=a=>(Math.max(...a)-Math.min(...a))/mean(a);
+ const F=[[pct(d.multi_one_scale.abs_rel),'mean depth error with 4 views and one shared scale'],
+  [pct(spread(sc.single_per_view)),'scale disagreement between views run one at a time, against '+pct(spread(sc.multi_per_view))+' when run together'],
+  ['×'+sc.known_pose_median_ratio.toFixed(3),'true ÷ predicted depth when DA3 is given the true poses: metres, with nothing fitted'],
+  [Math.max(...R.pose_raypose.map(p=>p.rot_err_deg)).toFixed(2)+'°','worst rotation error of cameras read off the ray map, for turns of up to '+Math.max(...R.pose_raypose.map(p=>p.gt_rot_deg)).toFixed(0)+'°'],
+  [R.conf_rank_mean.white_wall.toFixed(2)+' vs '+R.conf_rank_mean.rest.toFixed(2),'average confidence rank on the plain white wall against the rest: right here, but less sure']];
+ $('findings').innerHTML=F.map(f=>`<li><b>${f[0]}</b>${f[1]}</li>`).join('');
+ const rows=[['4 views, one scale for all',d.multi_one_scale],['4 views + true poses, nothing fitted',d.multi_known_pose_no_alignment],['Each view alone, its own scale',d.single_own_scale_each],["Each view alone, view 1's scale",d.single_with_view0_scale],['4 views, plain white wall only',d.multi_white_wall],['4 views, everything else',d.multi_textured]];
+ $('tdepth').innerHTML=rows.map(([n,m])=>`<tr><td>${n}</td><td class="num">${pct(m.abs_rel)}</td><td class="num">${pct(m.delta1)}</td></tr>`).join('');
+ $('tpose').innerHTML=R.pose_camhead.slice(1).map((p,i)=>{const q=R.pose_raypose[i+1];return`<tr><td>View ${p.view+1}</td><td class="num">${p.gt_rot_deg.toFixed(1)}°</td><td class="num">${p.rot_err_deg.toFixed(2)}°</td><td class="num">${q.rot_err_deg.toFixed(2)}°</td><td class="num">${p.trans_dir_err_deg.toFixed(2)}°</td></tr>`}).join('');
+ const fx=R.intrinsics.pred_fx_at_input_raypose;
+ $('fxnote').textContent=`Direction error: angle between the predicted and true direction of travel from view 1 (scale-free). Focal length read off the rays: ${Math.min(...fx)}–${Math.max(...fx)} px against the true ${R.intrinsics.gt_fx_at_input} px, about ${((mean(fx)/R.intrinsics.gt_fx_at_input-1)*100).toFixed(0)}% too long.`;
+ $('runnote').textContent=`Run details: ${R.model} on an ${R.device}; ${R.n_views} views of ${R.input_res[0]}×${R.input_res[1]} px, processed at ${R.proc_res[0]}×${R.proc_res[1]}; all four views in ${R.seconds.multi_camhead} s. True scene depth ${R.gt_depth_range_m[0]}–${R.gt_depth_range_m[1]} m. Scripts: render_scene.py and experiment.py in this site's GitHub repository. One synthetic scene, not a benchmark.`;
+ PC.cams=R.cameras;pcDraw();
+}).catch(()=>{$('findings').innerHTML='<li>The results load when this page is opened from its web address.</li>'});
+
+/* Real DA3 run: point cloud viewer */
+const VC=[[246,196,69],[234,127,174],[110,200,255],[120,220,150]];
+const pcv=$('pc');let P32=null,U8=null,NP=0,ctr=[0,0,0],rad=1;
+fetch('points.bin').then(r=>r.arrayBuffer()).then(buf=>{
+ P32=new Float32Array(buf);U8=new Uint8Array(buf);NP=buf.byteLength/16;
+ const s=[0,0,0];for(let i=0;i<NP;i++)for(let k=0;k<3;k++)s[k]+=P32[i*4+k];ctr=s.map(v=>v/NP);
+ const r2=[];for(let i=0;i<NP;i+=25){let q=0;for(let k=0;k<3;k++)q+=(P32[i*4+k]-ctr[k])**2;r2.push(q)}
+ r2.sort((a,b)=>a-b);rad=Math.sqrt(r2[Math.floor(r2.length*.9)]);pcDraw()}).catch(()=>{});
+let pcQueued=false;
+function pcDraw(){
+ const W=pcv.clientWidth,H=pcv.clientHeight;if(!W||!H)return;
+ const dpr=Math.min(2,window.devicePixelRatio||1);pcv.width=W*dpr;pcv.height=H*dpr;
+ const g=pcv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#0c0620';g.fillRect(0,0,W,H);
+ if(!NP){g.fillStyle='#b9acd6';g.font='14px Inter,sans-serif';g.fillText('Point cloud loads from the web address.',16,28);return}
+ const cy=Math.cos(PC.yaw),sy=Math.sin(PC.yaw),cp=Math.cos(PC.pitch),sp=Math.sin(PC.pitch),dist=rad*3.4,f=Math.min(W,H)*1.15;
+ let o3=ctr;if(PC.cams){const m=[0,1,2].map(k=>PC.cams.reduce((a,c)=>a+c.pred_center[k],0)/PC.cams.length);o3=ctr.map((v,k)=>v*.62+m[k]*.38)}
+ const pr=(x,y,z)=>{x-=o3[0];y-=o3[1];z-=o3[2];const x1=cy*x-sy*z,z1=sy*x+cy*z,y2=cp*y-sp*z1,z2=sp*y+cp*z1+dist;return z2>.05?[W/2+f*x1/z2,H/2+f*y2/z2,z2]:null};
+ const xs=new Float32Array(NP),ys=new Float32Array(NP),zs=new Float32Array(NP),ord=[];
+ for(let i=0;i<NP;i++){const p=pr(P32[i*4],P32[i*4+1],P32[i*4+2]);if(p){xs[i]=p[0];ys[i]=p[1];zs[i]=p[2];ord.push(i)}}
+ ord.sort((a,b)=>zs[b]-zs[a]);
+ for(const i of ord){const o=i*16,c=PC.byView?VC[U8[o+15]]:[U8[o+12],U8[o+13],U8[o+14]],s=Math.max(1.2,Math.min(3.4,2.4*dist/zs[i]));
+  g.fillStyle=`rgb(${c[0]},${c[1]},${c[2]})`;g.fillRect(xs[i]-s/2,ys[i]-s/2,s,s)}
+ if(!PC.cams)return;
+ const fr=(C,R,cam,col,dash)=>{const k=rad*.22,cn=[[0,0],[cam.w,0],[cam.w,cam.h],[0,cam.h]].map(([u,v])=>{const dc=[(u-cam.w/2)/cam.fx,(v-cam.h/2)/cam.fx,1];return[0,1,2].map(r=>C[r]+k*(R[r][0]*dc[0]+R[r][1]*dc[1]+R[r][2]*dc[2]))});
+  const c0=pr(...C),q=cn.map(p=>pr(...p));if(!c0||q.some(p=>!p))return c0;
+  g.strokeStyle=col;g.lineWidth=2;g.setLineDash(dash);g.beginPath();
+  for(const p of q){g.moveTo(c0[0],c0[1]);g.lineTo(p[0],p[1])}
+  g.moveTo(q[3][0],q[3][1]);for(const p of q)g.lineTo(p[0],p[1]);g.stroke();g.setLineDash([]);return c0};
+ PC.cams.forEach((cam,i)=>{
+  if(PC.gt)fr(cam.gt_center_aligned,cam.gt_R_aligned,cam,'#ea7fae',[5,4]);
+  const c0=fr(cam.pred_center,cam.pred_R,cam,'#f6c445',[]);
+  if(c0){g.fillStyle='#f6c445';g.font='600 13px Inter,sans-serif';g.fillText(String(i+1),c0[0]-4,c0[1]-8)}});
+}
+const pcAsk=()=>{if(!pcQueued){pcQueued=true;requestAnimationFrame(()=>{pcQueued=false;pcDraw()})}};
+const ro3=new ResizeObserver(pcAsk);ro3.observe(pcv);
+let pcDrag=null;
+pcv.addEventListener('pointerdown',e=>{pcDrag=[e.clientX,e.clientY];pcv.setPointerCapture(e.pointerId)});
+pcv.addEventListener('pointermove',e=>{if(!pcDrag)return;PC.yaw+=(e.clientX-pcDrag[0])*.008;PC.pitch=Math.max(-1.3,Math.min(1.3,PC.pitch+(e.clientY-pcDrag[1])*.008));pcDrag=[e.clientX,e.clientY];pcAsk()});
+pcv.addEventListener('pointerup',()=>{pcDrag=null});pcv.addEventListener('pointercancel',()=>{pcDrag=null});
+$('pcColor').addEventListener('click',e=>{PC.byView=!PC.byView;e.currentTarget.setAttribute('aria-pressed',PC.byView);pcAsk()});
+$('pcGt').addEventListener('click',e=>{PC.gt=!PC.gt;e.currentTarget.setAttribute('aria-pressed',PC.gt);pcAsk()});
+$('pcReset').addEventListener('click',()=>{PC.yaw=.55;PC.pitch=.42;pcAsk()});
 }
 </script>
 </body>
