@@ -156,7 +156,7 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
    <p>DA3 does not need a separate pose solver. From a predicted ray map:</p>
    <ol>
     <li><b>Camera centre</b>: average the per-pixel origins t.</li>
-    <li><b>Rotation and intrinsics</b>: the directions satisfy d ∝ H p with H = K R. Solve H by DLT (like the 8-point algorithm and homography in Lecture 4), then split it with an RQ decomposition into an upper-triangular K and a rotation R.</li>
+    <li><b>Rotation and intrinsics</b>: since d = R K<sup>−1</sup>p, the directions satisfy d ∝ H p with H = R K<sup>−1</sup> (pixel → world ray). Solve H by DLT (like the 8-point algorithm and homography in Lecture 4), then invert it: H<sup>−1</sup> = K R<sup>⊤</sup>, and an RQ decomposition splits that into an upper-triangular K and the rotation R<sup>⊤</sup>.</li>
    </ol>
    <p>The model also carries a small camera head (field of view, quaternion, translation), and known poses can be fed in as extra camera tokens when you have them.</p>
    <p class="note">Source: Lin et al., arXiv:2511.10647, Sec. 3.1–3.2.</p>
@@ -436,7 +436,7 @@ $('mono').innerHTML=MONO.map(([n,a,b])=>`<tr><td>${n}</td><td style="text-align:
 const Q=[
  {q:'In P = t + D·d, why does DA3 keep d un-normalised (d = R K⁻¹p)?',o:['So that D can be a z-depth, like an RGB-D sensor, while R and K stay folded into d','Because normalising would be too slow on a GPU','So the ray always has length 1 metre'],a:0,e:'K⁻¹p has a z component of 1, so scaling it by D gives the point at z-depth D; R then rotates it into the world frame.'},
  {q:'You give DA3 one photo of a hallway. What can it not tell you on its own?',o:['The relative shape of the hallway','The absolute size of the hallway in metres','Which pixels are closer than others'],a:1,e:'A single image is scale-ambiguous (try the scale slider). DA3-Metric or a known size is needed for metres.'},
- {q:'Which classical step does DA3 replace with cross-view attention?',o:['Explicit feature matching and RANSAC between views','The pinhole camera model','The definition of depth'],a:0,e:'There are no SIFT matches inside DA3; views exchange information through attention. The pinhole model survives inside the ray map.'},
+ {q:'Inside DA3, how do the different views share information?',o:['Through cross-view attention between their image tokens, with no explicit feature matching','By matching SIFT features and running RANSAC','They do not: each view is processed on its own'],a:0,e:'DA3 alternates within-view and cross-view attention, so tokens of one view can attend to tokens of the others. There is no SIFT matching and no RANSAC step: it is a different mechanism, not a learned copy of RANSAC.'},
  {q:'How does DA3 recover a camera centre from its ray map?',o:['By running bundle adjustment','By averaging the per-pixel ray origins','By detecting a checkerboard'],a:1,e:'All rays of one pinhole camera start at its centre, so the mean of the predicted origins estimates it.'}];
 const ans=Array(Q.length).fill(null);
 $('qz').innerHTML=Q.map((x,i)=>`<div class="q"><b>${i+1}. ${x.q}</b><div class="opts">${x.o.map((o,j)=>`<button data-q="${i}" data-j="${j}">${o}</button>`).join('')}</div><div class="fb" id="fb${i}" aria-live="polite"></div></div>`).join('');
@@ -467,8 +467,8 @@ const pct=x=>(x*100).toFixed(x<0.1?2:1)+'%';
 const PC={yaw:0.55,pitch:0.42,byView:false,gt:true,cams:null};
 fetch('results.json').then(r=>r.json()).then(R=>{
  const d=R.depth,sc=R.scale,mean=a=>a.reduce((p,c)=>p+c,0)/a.length,spread=a=>(Math.max(...a)-Math.min(...a))/mean(a);
- const F=[[pct(d.multi_one_scale.abs_rel),'mean depth error with 4 views and one shared scale'],
-  [pct(spread(sc.single_per_view)),'scale disagreement between views run one at a time, against '+pct(spread(sc.multi_per_view))+' when run together'],
+ const F=[[pct(spread(sc.single_per_view))+' → '+pct(spread(sc.multi_per_view)),'how much the four views disagree on scale: run one at a time, then all four together in one pass'],
+  [pct(d.multi_one_scale.abs_rel),'mean depth error after fitting one shared scale to all 4 views (DA3-BASE predicts depth only up to scale)'],
   ['×'+sc.known_pose_median_ratio.toFixed(3),'true ÷ predicted depth when DA3 is given the true poses: metres, with nothing fitted'],
   [Math.max(...R.pose_raypose.map(p=>p.rot_err_deg)).toFixed(2)+'°','worst rotation error of cameras read off the ray map, for turns of up to '+Math.max(...R.pose_raypose.map(p=>p.gt_rot_deg)).toFixed(0)+'°'],
   [R.conf_rank_mean.white_wall.toFixed(2)+' vs '+R.conf_rank_mean.rest.toFixed(2),'average confidence rank on the plain white wall against the rest: right here, but less sure']];
