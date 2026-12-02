@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From COLMAP to One Forward Pass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a clear lab explainer, precise and calm, for robotics students.
+   IDEA: a depth map seen from above, a camera bench where rays leave the lens and land on surfaces.
+   PICTURE: a live top-down ray explorer: drag a pixel, watch P = t + D·d land on the room.
+   COLOUR and TYPE: deep violet field and white, accent in the depth colormap's yellow; Space Grotesk + Inter.
+   LAYOUT: modest title, the explorer as the first screen, then sections that each hold one interactive or one table. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#110a1f);--ink:light-dark(#15111c,#efeaf7);--mute:light-dark(#5b5466,#a9a0b8);
+  --field:#24124a;--fieldink:#f3eefc;--acc:#f6c445;--acc2:light-dark(#b5487a,#ea7fae);
+  --panel:light-dark(#f6f3fa,#1b1230);--line:light-dark(#ddd6e7,#33274a);
+  --ok:light-dark(#1f7a55,#5ad19b);--warn:light-dark(#9a6200,#f0b546);--fail:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.08;text-wrap:balance;margin:0 0 .4em}
+h1{font-size:clamp(32px,4.6vw,50px)}h2{font-size:clamp(26px,3vw,36px)}h3{font-size:19px}
+p{max-width:68ch;margin:.5em 0}
+a{color:inherit}
+.band{padding:clamp(28px,4vw,60px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--field);color:var(--fieldink)}
+.hero .sub{color:#cfc4e6;font-size:17px}
+.hero .meta{color:#b9acd6;font-size:14px;margin-top:.8em}
+.nav{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:14px;margin-top:14px}
+.nav a{color:#e6dcff;text-decoration:none;border-bottom:1px solid #6a55a0;padding:6px 0}
+.lab{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;margin-top:22px}
+.card{background:var(--panel);color:var(--ink);border-radius:14px;padding:16px;border:1px solid var(--line)}
+.fig{position:relative;min-height:420px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.strips{display:grid;gap:6px;margin-top:10px}
+.strip{display:grid;grid-template-columns:7.5em minmax(0,1fr);align-items:center;gap:8px;font-size:13px;color:var(--mute)}
+.strip svg{width:100%;height:18px;display:block;border-radius:3px}
+.ctl{display:grid;gap:12px}
+.ctl label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.ctl label b{color:var(--ink);font-weight:600}
+input[type=range]{width:100%;height:44px;accent-color:var(--acc2)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+button,.seg button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--field);color:#fff;border-color:var(--field)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.read{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.note{font-size:13px;color:var(--mute)}
+.eq{font-family:"Space Grotesk",sans-serif;font-size:20px;font-weight:700;color:var(--acc2)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.col h3{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.steps li{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:10px;align-items:start}
+.chip{font-size:12px;font-weight:600;border-radius:999px;padding:2px 8px;text-align:center;border:1px solid currentColor}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.fail{color:var(--fail)}
+.steps small{display:block;color:var(--mute);font-size:13px}
+.chart{position:relative;min-height:300px}.chart>svg{position:absolute;inset:0;width:100%;height:100%}
+.bars{display:grid;gap:14px}
+.bar{display:grid;grid-template-columns:9em minmax(0,1fr);gap:10px;align-items:center;font-size:14px}
+.track{display:grid;gap:3px}
+.fill{height:20px;border-radius:4px;display:flex;align-items:center;justify-content:flex-end;padding-right:6px;font-size:12px;font-weight:600;white-space:nowrap}
+.f1{background:var(--field);color:#fff}.f2{background:var(--line);color:var(--ink)}
+.key{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+.q{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.q .opts{display:grid;gap:6px;margin-top:8px}
+.q button{text-align:left}
+.q .fb{min-height:1.5em;font-size:14px;margin-top:8px}
+.alt{background:var(--panel)}
+.refs li{margin-bottom:6px;font-size:14px}
+.tag{display:inline-block;font-size:12px;font-weight:600;color:var(--acc2);border:1px solid var(--acc2);border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:2px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+@media(max-width:900px){.lab,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.fig{min-height:340px}.strip{grid-template-columns:6em minmax(0,1fr)}.bar{grid-template-columns:minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero" id="top">
+ <div class="wrap">
+  <h1>From COLMAP to one forward pass</h1>
+  <p class="sub">How Depth Anything 3 turns any number of photos into depth, camera rays and a 3D point cloud, and where the classical geometry from this course is still hiding inside it.</p>
+  <p class="meta">Robot Perception (ROB-GY 6203) · Creative-2 · Fall 2026 · Yuxuan Luo · Ruoheng Sun · NYU Mechanical Engineering</p>
+  <nav class="nav scroll" aria-label="Sections">
+   <a href="#explorer">Ray explorer</a><a href="#pipeline">Classical vs one pass</a><a href="#scale">Scale and error</a><a href="#results">What the paper reports</a><a href="#robots">For robots</a><a href="#quiz">Quiz</a><a href="#refs">Sources</a>
+  </nav>
+
+  <div class="lab" id="explorer">
+   <div class="card">
+    <div class="fig" id="fig"><svg id="scene" role="img" aria-label="Top-down view of a room with one or two cameras; rays leave each camera and land on the walls, a box and a cylinder"></svg></div>
+    <div class="strips" id="strips"></div>
+    <p class="note">Schematic, top-down slice of a room (one image row per camera). Every number is computed live in this page by exact ray casting; nothing here is model output.</p>
+   </div>
+   <div class="card ctl">
+    <div>
+     <div class="eq">P = t + D · d</div>
+     <p class="note" style="margin:.2em 0 0">t: ray origin (camera centre) · d = R K<sup>−1</sup>p: ray direction, <em>not</em> normalised · D: depth along the camera's z axis</p>
+    </div>
+    <label>Pixel column u (or drag in the room) <b id="uv">400 px</b><input type="range" id="u" min="0" max="640" step="1" value="400"></label>
+    <div><div class="note" style="margin-bottom:4px">Active view</div>
+     <div class="seg" id="camsel"><button data-c="0" aria-pressed="true">View 1</button><button data-c="1" aria-pressed="false">View 2</button></div></div>
+    <label>Focal length f <b id="fv">400 px</b><input type="range" id="f" min="220" max="800" step="10" value="400"></label>
+    <label>Hidden world scale s <b id="sv">× 1.00</b><input type="range" id="s" min="0.5" max="2" step="0.05" value="1"></label>
+    <div class="read" id="out" aria-live="polite"></div>
+    <p class="note" id="scalemsg"></p>
+   </div>
+  </div>
+ </div>
+</header>
+
+<section class="band" id="why">
+ <div class="wrap two">
+  <div>
+   <h2>Why rays, not only depth?</h2>
+   <p>In Lecture 6 we turned an RGB-D image into a point cloud with the camera's intrinsics: X<sub>cam</sub> = D · K<sup>−1</sup>p. That needs <b>K</b> to be known, and it gives points in each camera's own frame, not in a shared map.</p>
+   <p>Depth Anything 3 (DA3) predicts, for every pixel, a depth value <b>D</b> and a 6-channel <b>ray map</b>: an origin t and a direction d = R K<sup>−1</sup>p. Because R and K are folded into d, the same formula P = t + D·d puts every pixel of every view into one world frame. Drag the pixel above in View 1 and View 2: both rays land on the same surfaces, so the two point clouds agree.</p>
+   <p>The paper leaves d un-normalised so its length keeps the projection scale. With K<sup>−1</sup>p having a z component of 1, D behaves as the z-depth in the camera frame, which is exactly the depth an RGB-D sensor reports.</p>
+  </div>
+  <div class="card">
+   <h3>Getting the camera back from rays</h3>
+   <p>DA3 does not need a separate pose solver. From a predicted ray map:</p>
+   <ol>
+    <li><b>Camera centre</b>: average the per-pixel origins t.</li>
+    <li><b>Rotation and intrinsics</b>: the directions satisfy d ∝ H p with H = K R. Solve H by DLT (like the 8-point algorithm and homography in Lecture 4), then split it with an RQ decomposition into an upper-triangular K and a rotation R.</li>
+   </ol>
+   <p>The model also carries a small camera head (field of view, quaternion, translation), and known poses can be fed in as extra camera tokens when you have them.</p>
+   <p class="note">Source: Lin et al., arXiv:2511.10647, Sec. 3.1–3.2.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="pipeline">
+ <div class="wrap">
+  <h2>Same goal, two very different pipelines</h2>
+  <p>Pick a situation a robot might face. The left column is the structure-from-motion pipeline from Lectures 4, 5 and 7 (what COLMAP does). The right column is DA3's single forward pass.</p>
+  <div class="seg" id="scen" role="group" aria-label="Scenario" style="margin:14px 0 18px"></div>
+  <div class="two">
+   <div class="col"><h3>Classical SfM <span class="note">iterative, geometric</span></h3><ol class="steps" id="clas"></ol></div>
+   <div class="col"><h3>Depth Anything 3 <span class="note">one pass, learned</span></h3><ol class="steps" id="da3"></ol></div>
+  </div>
+  <p class="note" style="margin-top:14px">Status chips are our qualitative reading of how each method works, not measured results. The architecture steps follow the paper: a plain ViT (DINOv2-initialised), within-view attention first, then alternating cross-view and within-view attention (2:1 split of layers), and a Dual-DPT head that outputs depth and rays.</p>
+ </div>
+</section>
+
+<section class="band" id="scale">
+ <div class="wrap two">
+  <div>
+   <h2>Scale and error: what never goes away</h2>
+   <p><b>Callback to Creative-1.</b> With a calibrated stereo pair, Z = fB/d, and a small disparity error gives |ΔZ| ≈ Z²/(fB) · |Δd|. Error grows with the square of distance. Move the sliders to see it.</p>
+   <p><b>A single image has no scale.</b> In the explorer, the "hidden world scale" slider multiplies the whole room by s: the image row does not change at all, yet every depth does. That is the monocular scale ambiguity from Lecture 6 (SfMLearner, PackNet). DA3's multi-view output is consistent across views, but its global scale still needs a cue: a known baseline, a known object size, or the separate <b>DA3-Metric</b> model, which normalises images to a canonical focal length (f = 300) before predicting metric depth.</p>
+   <p class="note">Learned depth also has errors at distance; its error model is not the clean Z² law above. The curve is for the stereo baseline only.</p>
+  </div>
+  <div class="card ctl">
+   <div class="chart" id="chart"><svg id="err" role="img" aria-label="Stereo depth error versus distance"></svg></div>
+   <label>Baseline B <b id="bv">6.3 cm</b><input type="range" id="B" min="2" max="40" step="0.1" value="6.3"></label>
+   <label>Focal length f <b id="f2v">600 px</b><input type="range" id="f2" min="200" max="1400" step="10" value="600"></label>
+   <label>Disparity error Δd <b id="dv">0.5 px</b><input type="range" id="dd" min="0.1" max="3" step="0.1" value="0.5"></label>
+   <div class="read" id="errout"></div>
+  </div>
+ </div>
+</section>
+
+<section class="band alt" id="results">
+ <div class="wrap">
+  <h2>What the paper reports</h2>
+  <p>The largest DA3 model (DA3-Giant, 1.10 B parameters) against VGGT, one of the feed-forward baselines in the paper's benchmark (it also compares DUSt3R, Fast3R, MapAnything and Pi3). Higher is better.</p>
+  <div class="key" style="margin:10px 0 16px"><span><i style="background:var(--field)"></i>DA3-Giant</span><span><i style="background:var(--line)"></i>VGGT</span></div>
+  <div class="two">
+   <div><h3>Camera pose, AUC@3</h3><div class="bars" id="pose"></div></div>
+   <div><h3>Geometry F1, without given poses</h3><div class="bars" id="geo"></div></div>
+  </div>
+  <h3 style="margin-top:28px">Not better everywhere</h3>
+  <p>On single-image depth (δ1), DA3 is close to Depth Anything V2 rather than clearly ahead: the gain is in multi-view geometry and pose.</p>
+  <div class="scroll"><table class="stack">
+   <thead><tr><th>Dataset</th><th style="text-align:right">DA3 δ1</th><th style="text-align:right">DA2 δ1</th></tr></thead>
+   <tbody id="mono"></tbody>
+  </table></div>
+  <p class="note">Numbers copied from Tables 2, 3 and 4 of arXiv:2511.10647v1. Model sizes (Table 2): Giant 1.10 B, Large 0.36 B, Base 0.11 B, Small 0.03 B.</p>
+ </div>
+</section>
+
+<section class="band" id="robots">
+ <div class="wrap">
+  <h2>Why it matters for robots</h2>
+  <div class="scroll"><table class="stack">
+   <thead><tr><th>Use</th><th>What DA3-style output gives</th><th>Course link</th><th>Watch out for</th></tr></thead>
+   <tbody>
+    <tr><td>Obstacle avoidance</td><td>Dense depth from an ordinary RGB camera, even on texture-poor walls</td><td>Lecture 6 (mono-depth)</td><td>Needs metric scale before you trust a distance</td></tr>
+    <tr><td>Mapping</td><td>Depth plus camera poses from the same pass, ready to fuse into a TSDF or point map</td><td>Lectures 6–8 (KinectFusion, SfM, SLAM)</td><td>Long runs still need loop closure and global optimisation</td></tr>
+    <tr><td>3D scene understanding</td><td>A depth prior to lift 2D features into 3D</td><td>Lecture 11: VoxFormer's stage 1 uses an off-the-shelf depth predictor to choose voxel queries</td><td>Depth errors become wrong voxels</td></tr>
+    <tr><td>Grasping</td><td>Object surfaces as a point cloud from a wrist camera</td><td>Lecture 11 (PointNet on point clouds)</td><td>Thin, shiny or transparent objects are hard for any learned prior</td></tr>
+   </tbody>
+  </table></div>
+  <p class="note">These are possible uses that follow from the outputs; the paper evaluates geometry, pose, monocular depth and novel-view synthesis, not robot tasks. The paper lists dynamic scenes as future work, and the Giant model was trained on 128 H100 GPUs, so on-robot use would favour the smaller models.</p>
+ </div>
+</section>
+
+<section class="band alt" id="quiz">
+ <div class="wrap">
+  <h2>Check yourself</h2>
+  <div id="qz"></div>
+  <p class="note" id="score"></p>
+ </div>
+</section>
+
+<footer class="band" id="refs">
+ <div class="wrap">
+  <h2>Sources</h2>
+  <ol class="refs">
+   <li>H. Lin, S. Chen, J. H. Liew, D. Y. Chen, Z. Li, G. Shi, J. Feng, B. Kang. "Depth Anything 3: Recovering the Visual Space from Any Views." arXiv:2511.10647, 2025; listed as ICLR 2026 in our course slides. <a href="https://arxiv.org/abs/2511.10647">arxiv.org/abs/2511.10647</a></li>
+   <li>Robot Perception lecture slides, Dr. Chen Feng, NYU, Fall 2026: Lecture 4 (multi-view geometry), 5 (robust estimation), 6 (RGB-D, mono-depth, Depth Anything V1–V3), 7 (SfM), 11 (segmentation and 3D deep learning, VoxFormer).</li>
+   <li>Y. Li et al. "VoxFormer: Sparse Voxel Transformer for Camera-based 3D Semantic Scene Completion." CVPR 2023.</li>
+   <li>J. L. Schönberger, J.-M. Frahm. "Structure-from-Motion Revisited." CVPR 2016 (COLMAP).</li>
+  </ol>
+  <p class="note">All drawings and simulations on this page are our own schematics computed in the browser. Paper numbers are quoted with their table; no model was run for this page. Generative AI helped draft code and text; we checked the technical content against the paper and slides.</p>
+ </div>
+</footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const S={u:400,f:400,s:1,cam:0};
+const CX=320,N=64,DMIN=0.6,DMAX=7.2;
+const cams=[{t:[0,0],yaw:0,name:'View 1'},{t:[1.7,0.5],yaw:-20,name:'View 2'}];
+const segs=[
+ {a:[-3,-0.6],b:[-3,6],c:'#8fb3cc'},{a:[3,-0.6],b:[3,6],c:'#b7a1d6'},{a:[-3,6],b:[3,6],c:'#d8c39a'},
+ {a:[-1.7,2.6],b:[-0.7,2.6],c:'#e0703f'},{a:[-0.7,2.6],b:[-0.7,3.6],c:'#c95e30'},{a:[-0.7,3.6],b:[-1.7,3.6],c:'#c95e30'},{a:[-1.7,3.6],b:[-1.7,2.6],c:'#c95e30'}];
+const circ={c:[1.1,4.1],r:0.5,col:'#3f8f7a'};
+const cr=(a,b)=>a[0]*b[1]-a[1]*b[0];
+function basis(cam){const y=cam.yaw*Math.PI/180;return{r:[Math.cos(y),-Math.sin(y)],fw:[Math.sin(y),Math.cos(y)]}}
+function rayDir(cam,u,f){const B=basis(cam),xc=(u-CX)/f;return[xc*B.r[0]+B.fw[0],xc*B.r[1]+B.fw[1]]}
+function cast(o,d){let best={D:1e9,c:'#888'};
+ for(const g of segs){const e=[g.b[0]-g.a[0],g.b[1]-g.a[1]],den=cr(d,e);if(Math.abs(den)<1e-9)continue;
+  const w0=[g.a[0]-o[0],g.a[1]-o[1]],s=cr(w0,e)/den,w=cr(w0,d)/den;
+  if(s>1e-6&&w>=0&&w<=1&&s<best.D)best={D:s,c:g.c}}
+ const oc=[o[0]-circ.c[0],o[1]-circ.c[1]],A=d[0]**2+d[1]**2,Bq=2*(d[0]*oc[0]+d[1]*oc[1]),C=oc[0]**2+oc[1]**2-circ.r**2,disc=Bq*Bq-4*A*C;
+ if(disc>0){const s=(-Bq-Math.sqrt(disc))/(2*A);if(s>1e-6&&s<best.D)best={D:s,c:circ.col}}
+ best.P=[o[0]+best.D*d[0],o[1]+best.D*d[1]];return best}
+const MAG=[[0,[0,0,4]],[.2,[40,17,89]],[.42,[114,31,129]],[.62,[183,55,121]],[.8,[241,96,93]],[.92,[254,175,119]],[1,[252,253,191]]];
+function dcol(D){const t=Math.max(0,Math.min(1,(DMAX-D)/(DMAX-DMIN)));for(let i=1;i<MAG.length;i++)if(t<=MAG[i][0]){const[a0,c0]=MAG[i-1],[a1,c1]=MAG[i],k=(t-a0)/(a1-a0);return`rgb(${c0.map((v,j)=>Math.round(v+(c1[j]-v)*k)).join(',')})`}return'rgb(252,253,191)'}
+function shade(hex,D){const n=parseInt(hex.slice(1),16),k=Math.max(.45,1-.07*D);return`rgb(${[(n>>16)&255,(n>>8)&255,n&255].map(v=>Math.round(v*k)).join(',')})`}
+const fmt=(v,n=2)=>(Math.abs(v)<5e-4?0:v).toFixed(n);
+const vec=(v,n=2)=>`(${fmt(v[0],n)}, ${fmt(v[1],n)})`;
+let geo={sc:1,ox:0,oy:0};
+const W2S=p=>[geo.ox+(p[0]+3.3)*geo.sc,geo.oy+(6.3-p[1])*geo.sc];
+const S2W=(X,Y)=>[(X-geo.ox)/geo.sc-3.3,6.3-(Y-geo.oy)/geo.sc];
+const svg=$('scene');
+function draw(){
+ const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
+ geo.sc=Math.min(W/6.8,H/7.4);geo.ox=(W-6.6*geo.sc)/2;geo.oy=(H-7.2*geo.sc)/2;
+ const L=(a,b,st)=>{const p=W2S(a),q=W2S(b);return`<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" ${st}/>`};
+ let h='';
+ for(let z=0;z<=6;z++)h+=L([-3,z],[3,z],'stroke="var(--line)" stroke-width="1"');
+ for(let x=-2;x<=2;x++)h+=L([x,-0.6],[x,6],'stroke="var(--line)" stroke-width="1"');
+ for(const g of segs)h+=L(g.a,g.b,`stroke="${g.c}" stroke-width="6" stroke-linecap="round"`);
+ const cc=W2S(circ.c);h+=`<circle cx="${cc[0]}" cy="${cc[1]}" r="${circ.r*geo.sc}" fill="${circ.col}" fill-opacity=".25" stroke="${circ.col}" stroke-width="5"/>`;
+ const rows=[];
+ cams.forEach((cam,ci)=>{
+  const act=ci===S.cam,hits=[];
+  for(let i=0;i<N;i++){const u=(i+.5)*640/N,d=rayDir(cam,u,S.f);hits.push(cast(cam.t,d))}
+  hits.forEach((hh,i)=>{if(i%4===1)h+=L(cam.t,hh.P,`stroke="${dcol(hh.D)}" stroke-opacity="${act?.45:.22}" stroke-width="1.2"`)});
+  hits.forEach(hh=>{const p=W2S(hh.P);h+=`<circle cx="${p[0]}" cy="${p[1]}" r="${act?3.2:2.4}" fill="${dcol(hh.D)}" stroke="var(--bg)" stroke-width="1"/>`});
+  const B=basis(cam),e0=rayDir(cam,0,S.f),e1=rayDir(cam,640,S.f),k=.42;
+  const c0=[cam.t[0]+k*e0[0],cam.t[1]+k*e0[1]],c1=[cam.t[0]+k*e1[0],cam.t[1]+k*e1[1]];
+  const pt=W2S(cam.t),a=W2S(c0),b=W2S(c1);
+  h+=`<polygon points="${pt} ${a} ${b}" fill="${act?'#24124a':'#6d5c93'}" fill-opacity="${act?.9:.6}"/>`;
+  h+=`<text x="${pt[0]}" y="${pt[1]+18}" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">${cam.name}</text>`;
+  rows.push({cam,hits,act});
+ });
+ const cam=cams[S.cam],d=rayDir(cam,S.u,S.f),hit=cast(cam.t,d);
+ h+=L(cam.t,hit.P,'stroke="#f6c445" stroke-width="4" stroke-linecap="round"');
+ const dEnd=[cam.t[0]+d[0]*.9,cam.t[1]+d[1]*.9];h+=L(cam.t,dEnd,'stroke="var(--acc2)" stroke-width="3" marker-end="url(#ah)"');
+ const P=W2S(hit.P),de=W2S(dEnd);
+ h+=`<circle cx="${P[0]}" cy="${P[1]}" r="8" fill="#f6c445" stroke="var(--ink)" stroke-width="2"/>`;
+ const lx=Math.min(Math.max(P[0],60),W-60),ly=P[1]<40?P[1]+28:P[1]-14;
+ h+=`<text x="${lx}" y="${ly}" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)" paint-order="stroke" stroke="var(--panel)" stroke-width="4">P</text>`;
+ h+=`<text x="${de[0]+8}" y="${de[1]}" font-size="14" font-weight="700" fill="var(--acc2)" paint-order="stroke" stroke="var(--panel)" stroke-width="4">d</text>`;
+ const r0=W2S([-3,-0.85]),r1=W2S([-2,-0.85]);
+ h+=`<line x1="${r0[0]}" y1="${r0[1]}" x2="${r1[0]}" y2="${r1[1]}" stroke="var(--ink)" stroke-width="2"/><text x="${r1[0]+6}" y="${r1[1]+4}" font-size="12" fill="var(--mute)">${fmt(S.s)} m</text>`;
+ svg.innerHTML=`<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--acc2)"/></marker></defs>`+h;
+ strips(rows);readout(cam,d,hit);
+}
+function strips(rows){
+ const mk=(arr,sel)=>`<svg viewBox="0 0 ${N} 1" preserveAspectRatio="none" aria-hidden="true">${arr.map((c,i)=>`<rect x="${i}" y="0" width="1.02" height="1" fill="${c}"/>`).join('')}${sel>=0?`<rect x="${sel}" y="0" width="1" height="1" fill="none" stroke="#f6c445" stroke-width=".35"/>`:''}</svg>`;
+ $('strips').innerHTML=rows.map(r=>{const sel=r.act?Math.min(N-1,Math.floor(S.u/640*N)):-1;
+  const rgb=r.hits.map(h=>shade(h.c,h.D)),dep=r.hits.map(h=>dcol(h.D));
+  const ray=r.hits.map((h,i)=>{const dx=rayDir(r.cam,(i+.5)*640/N,S.f)[0],t=Math.max(-1,Math.min(1,dx/1.3));return t<0?`rgb(${Math.round(255+t*200)},${Math.round(255+t*120)},255)`:`rgb(255,${Math.round(255-t*150)},${Math.round(255-t*200)})`});
+  return`<div class="strip"><span>${r.cam.name} image</span>${mk(rgb,sel)}</div><div class="strip"><span>depth D</span>${mk(dep,sel)}</div><div class="strip"><span>ray d, x part</span>${mk(ray,sel)}</div>`}).join('');
+}
+function readout(cam,d,hit){
+ const s=S.s,kp=[(S.u-CX)/S.f,1];
+ $('out').textContent=`${cam.name}, pixel u = ${S.u}\nK⁻¹p = ${vec(kp,3)}\nd = R K⁻¹p = ${vec(d,3)}  |d| = ${fmt(Math.hypot(d[0],d[1]),3)}\nt = ${vec(cam.t.map(v=>v*s))} m\nD = ${fmt(hit.D*s)} m\nP = t + D·d = ${vec(hit.P.map(v=>v*s))} m`;
+ $('scalemsg').textContent=S.s===1?'Try the scale slider: the image strips stay the same, but t, D and P all change.':`The room is now ${fmt(S.s)}× its size. The image strips are pixel-for-pixel identical, so no single image can tell these worlds apart.`;
+}
+const ro=new ResizeObserver(draw);ro.observe(svg);
+$('u').addEventListener('input',e=>{S.u=+e.target.value;$('uv').textContent=S.u+' px';draw()});
+$('f').addEventListener('input',e=>{S.f=+e.target.value;$('fv').textContent=S.f+' px';draw()});
+$('s').addEventListener('input',e=>{S.s=+e.target.value;$('sv').textContent='× '+fmt(S.s);draw()});
+$('camsel').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.cam=+b.dataset.c;for(const x of $('camsel').children)x.setAttribute('aria-pressed',x===b);draw()});
+let drag=false;
+function pick(e){const r=svg.getBoundingClientRect(),w=S2W(e.clientX-r.left,e.clientY-r.top),cam=cams[S.cam],B=basis(cam),v=[w[0]-cam.t[0],w[1]-cam.t[1]];
+ const zc=v[0]*B.fw[0]+v[1]*B.fw[1],xc=v[0]*B.r[0]+v[1]*B.r[1];if(zc<=0.05)return;
+ S.u=Math.round(Math.max(0,Math.min(640,CX+S.f*xc/zc)));$('u').value=S.u;$('uv').textContent=S.u+' px';draw()}
+svg.addEventListener('pointerdown',e=>{drag=true;svg.setPointerCapture(e.pointerId);pick(e)});
+svg.addEventListener('pointermove',e=>{if(drag)pick(e)});
+svg.addEventListener('pointerup',()=>{drag=false});svg.addEventListener('pointercancel',()=>{drag=false});
+
+/* Pipeline comparison */
+const CL=['Detect features (SIFT / corners)','Match + RANSAC on F or E','Triangulate, register new views (PnP)','Bundle adjustment','Output'];
+const DA=['Patchify every view (ViT, DINOv2-initialised)','Within-view, then alternating cross-view attention','Dual-DPT head: depth D and ray map (t, d)','Cameras from rays (mean origin; DLT + RQ)','Output'];
+const LEC=['Lec 4–5','Lec 4–5','Lec 4, 7','Lec 7','',''];
+const SC=[
+ {id:'many',label:'20 overlapping photos, textured room',
+  c:[['ok','Plenty of corners.'],['ok','Many inlier matches survive RANSAC.'],['ok','Views registered one by one.'],['ok','Accurate, but iterative and slow.'],['ok','Sparse points + accurate poses.']],
+  d:[['ok','Every view becomes patch tokens.'],['ok','Tokens from all views attend to each other.'],['ok','Dense depth and rays per pixel.'],['ok','Poses read off the rays in the same pass.'],['ok','Dense, consistent points; global scale still a choice.']]},
+ {id:'two',label:'2 photos, wide baseline',
+  c:[['ok','Features found in both.'],['warn','Large viewpoint change, fewer correct matches.'],['warn','Only one pair to triangulate from.'],['warn','Little redundancy to refine.'],['warn','Sparse, possibly unstable.']],
+  d:[['ok','Two views of tokens.'],['ok','Cross-view attention relates them without explicit matches.'],['ok','Dense depth and rays.'],['ok','Relative pose from rays.'],['ok','Dense two-view reconstruction; quality depends on learned priors.']]},
+ {id:'tex',label:'Blank white walls',
+  c:[['fail','Almost no corners to detect.'],['fail','Nothing distinctive to match.'],['fail','Holes where the walls are.'],['warn','Optimises only the few points found.'],['fail','Walls largely missing.']],
+  d:[['ok','Patches still exist, even if plain.'],['ok','Context from the whole image helps.'],['warn','Wall depth comes from learned room priors, not matches: usually plausible, not guaranteed.'],['warn','Fewer cues to pin the rays.'],['warn','Dense but less certain; check the confidence map.']]},
+ {id:'one',label:'A single photo',
+  c:[['ok','Features found.'],['fail','No second image to match against.'],['fail','Triangulation needs at least two views.'],['fail','Nothing to adjust.'],['fail','No 3D at all.']],
+  d:[['ok','One view of tokens.'],['ok','Input-adaptive: reduces to monocular depth.'],['ok','Depth and rays for one image.'],['warn','Intrinsics from rays; no baseline.'],['warn','Shape is fine, absolute scale unknown (use DA3-Metric or a known size).']]}];
+let sc=0;
+const step=(names,st,lec)=>names.map((n,i)=>`<li><span class="chip ${st[i][0]}">${st[i][0]==='ok'?'works':st[i][0]==='warn'?'weak':'fails'}</span><div><b>${n}</b>${lec&&lec[i]?` <span class="note">${lec[i]}</span>`:''}<small>${st[i][1]}</small></div></li>`).join('');
+function pipe(){$('scen').innerHTML=SC.map((x,i)=>`<button data-i="${i}" aria-pressed="${i===sc}">${x.label}</button>`).join('');$('clas').innerHTML=step(CL,SC[sc].c,LEC);$('da3').innerHTML=step(DA,SC[sc].d)}
+$('scen').addEventListener('click',e=>{const b=e.target.closest('button');if(b){sc=+b.dataset.i;pipe()}});pipe();
+
+/* Stereo error chart */
+const es=$('err');
+function errDraw(){
+ const B=+$('B').value/100,f=+$('f2').value,dd=+$('dd').value;
+ $('bv').textContent=(+$('B').value).toFixed(1)+' cm';$('f2v').textContent=f+' px';$('dv').textContent=dd.toFixed(1)+' px';
+ const W=es.clientWidth,H=es.clientHeight;if(!W||!H)return;
+ const m={l:46,r:12,t:14,b:34},zmax=10,E=z=>z*z/(f*B)*dd,ymax=Math.max(.05,E(zmax));
+ const X=z=>m.l+(z/zmax)*(W-m.l-m.r),Y=v=>H-m.b-(v/ymax)*(H-m.t-m.b);
+ let p='';for(let i=0;i<=100;i++){const z=.3+i*(zmax-.3)/100;p+=(i?'L':'M')+X(z).toFixed(1)+','+Y(E(z)).toFixed(1)}
+ let g='';const narrow=W<520;
+ for(let z=0;z<=zmax;z+=narrow?5:2)g+=`<line x1="${X(z)}" x2="${X(z)}" y1="${m.t}" y2="${H-m.b}" stroke="var(--line)"/><text x="${X(z)}" y="${H-m.b+18}" font-size="12" text-anchor="middle" fill="var(--mute)">${z} m</text>`;
+ for(let k=0;k<=4;k++){const v=ymax*k/4;g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l-6}" y="${Y(v)+4}" font-size="12" text-anchor="end" fill="var(--mute)">${v<1?v.toFixed(2):v.toFixed(1)}</text>`}
+ const z5=5;
+ es.innerHTML=g+`<path d="${p}" fill="none" stroke="var(--acc2)" stroke-width="3"/><circle cx="${X(z5)}" cy="${Y(E(z5))}" r="5" fill="#f6c445" stroke="var(--ink)" stroke-width="1.5"/><text x="${m.l+6}" y="${m.t+12}" font-size="12" fill="var(--mute)">|ΔZ| in metres vs true depth Z</text>`;
+ $('errout').textContent=`|ΔZ| ≈ Z²/(fB)·|Δd|\nat Z = 1 m: ${(E(1)*100).toFixed(1)} cm\nat Z = 5 m: ${(E(5)*100).toFixed(0)} cm   (25× the 1 m error)`;
+}
+const ro2=new ResizeObserver(errDraw);ro2.observe(es);
+for(const id of['B','f2','dd'])$(id).addEventListener('input',errDraw);
+
+/* Paper numbers */
+const POSE=[['HiRoom',80.3,49.1],['ETH3D',48.4,26.3],['ScanNet++',85.0,62.6]];
+const GEO=[['HiRoom',85.1,56.7],['ETH3D',79.0,57.2]];
+const MONO=[['KITTI',95.3,94.6],['NYU',97.4,97.9],['SINTEL',75.5,77.2],['ETH3D',98.6,86.5],['DIODE',95.4,95.2]];
+const bars=a=>a.map(([n,x,y])=>`<div class="bar"><span>${n}</span><div class="track"><div class="fill f1" style="width:${x}%">${x.toFixed(1)}</div><div class="fill f2" style="width:${y}%">${y.toFixed(1)}</div></div></div>`).join('');
+$('pose').innerHTML=bars(POSE);$('geo').innerHTML=bars(GEO);
+$('mono').innerHTML=MONO.map(([n,a,b])=>`<tr><td>${n}</td><td style="text-align:right;font-weight:${a>b?700:400}">${a.toFixed(1)}</td><td style="text-align:right;font-weight:${b>a?700:400}">${b.toFixed(1)}</td></tr>`).join('');
+
+/* Quiz */
+const Q=[
+ {q:'In P = t + D·d, why does DA3 keep d un-normalised (d = R K⁻¹p)?',o:['So that D can be a z-depth, like an RGB-D sensor, while R and K stay folded into d','Because normalising would be too slow on a GPU','So the ray always has length 1 metre'],a:0,e:'K⁻¹p has a z component of 1, so scaling it by D gives the point at z-depth D; R then rotates it into the world frame.'},
+ {q:'You give DA3 one photo of a hallway. What can it not tell you on its own?',o:['The relative shape of the hallway','The absolute size of the hallway in metres','Which pixels are closer than others'],a:1,e:'A single image is scale-ambiguous (try the scale slider). DA3-Metric or a known size is needed for metres.'},
+ {q:'Which classical step does DA3 replace with cross-view attention?',o:['Explicit feature matching and RANSAC between views','The pinhole camera model','The definition of depth'],a:0,e:'There are no SIFT matches inside DA3; views exchange information through attention. The pinhole model survives inside the ray map.'},
+ {q:'How does DA3 recover a camera centre from its ray map?',o:['By running bundle adjustment','By averaging the per-pixel ray origins','By detecting a checkerboard'],a:1,e:'All rays of one pinhole camera start at its centre, so the mean of the predicted origins estimates it.'}];
+const ans=Array(Q.length).fill(null);
+$('qz').innerHTML=Q.map((x,i)=>`<div class="q"><b>${i+1}. ${x.q}</b><div class="opts">${x.o.map((o,j)=>`<button data-q="${i}" data-j="${j}">${o}</button>`).join('')}</div><div class="fb" id="fb${i}" aria-live="polite"></div></div>`).join('');
+$('qz').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.q,j=+b.dataset.j,ok=j===Q[i].a;ans[i]=ok;
+ for(const x of b.parentNode.children)x.setAttribute('aria-pressed',x===b);
+ const fb=$('fb'+i);fb.className='fb '+(ok?'ok':'fail');fb.textContent=(ok?'Correct. ':'Not quite. ')+Q[i].e;
+ const n=ans.filter(v=>v!==null).length;$('score').textContent=`${ans.filter(v=>v).length} of ${n} answered correctly.`});
+}
+</script>
+</body>
+</html>
